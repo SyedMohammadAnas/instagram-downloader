@@ -190,6 +190,9 @@
       if (svg.closest(".instanotes-btn, nav, header")) return;
       svg.dataset.instanotesBound = "1";
       const slot = actionSlot(svg);
+      // One button per action row: Instagram re-renders the Share icon (new <svg>, no flag),
+      // and some layouts have two Share icons in the same row.
+      if (slot.parentElement?.querySelector(":scope > .instanotes-btn")) return;
       const btn = makeButton();
       if (slot.parentElement && getComputedStyle(slot.parentElement).flexDirection === "column") {
         btn.classList.add("vertical");
@@ -256,5 +259,8 @@
       scan();
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
+  // A reloaded/updated extension leaves the previous copy's buttons in open tabs: start clean.
+  document.querySelectorAll(".instanotes-btn").forEach((b) => b.remove());
+  document.querySelectorAll("svg[data-instanotes-bound]").forEach((svg) => delete svg.dataset.instanotesBound);
   scan();
 })();

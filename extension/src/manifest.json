@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "InstaNotes",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Save an Instagram reel's transcript to your InstaNotes Obsidian vault with one click.",
   "icons": {
     "16": "icons/icon-16.png",
