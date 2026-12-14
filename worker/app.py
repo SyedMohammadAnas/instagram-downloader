@@ -4,6 +4,10 @@ Transcribes audio files that the InstaNotes API has already written to the share
 volume. One transcription at a time (the GTX 1650 is shared with other services); the model
 unloads after a quiet period so it does not hold GPU memory all day. If the GPU runs out of
 memory, the same request is retried on the CPU.
+
+Every model operation (load, transcribe, unload) runs on ONE dedicated thread. CTranslate2 can
+deadlock when a CUDA model is freed from a different thread than the one that created it
+(seen 2026-12-15: the idle unloader hung while holding the lock).
 """
 
 import gc
@@ -11,6 +15,7 @@ import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import FastAPI, HTTPException
 from faster_whisper import WhisperModel
@@ -29,8 +34,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("instanotes-worker")
 
 app = FastAPI(title="InstaNotes Whisper worker")
-lock = threading.Lock()
-state = {"model": None, "device": None, "last_used": 0.0, "jobs": 0}
+gpu = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper")
+state = {"model": None, "device": None, "last_used": 0.0, "jobs": 0, "busy": False}
 
 
 class TranscribeRequest(BaseModel):
@@ -86,6 +91,44 @@ def _run(path: str) -> dict:
     }
 
 
+def _transcribe_on_gpu_thread(path: str) -> dict:
+    state["busy"] = True
+    started = time.time()
+    try:
+        if state["model"] is None:
+            try:
+                _load(DEVICE)
+            except Exception as error:  # GPU busy/unavailable: use the CPU
+                if DEVICE == "cpu":
+                    raise
+                log.warning("GPU load failed (%s); falling back to CPU", error)
+                _load("cpu")
+        try:
+            result = _run(path)
+        except Exception as error:
+            if state["device"] != "cuda" or not _is_gpu_error(error):
+                raise
+            log.warning("GPU transcription failed (%s); retrying on CPU", error)
+            _unload()
+            _load("cpu")
+            result = _run(path)
+    finally:
+        state["last_used"] = time.time()
+        state["busy"] = False
+    state["jobs"] += 1
+    log.info(
+        "transcribed %s on %s in %.1fs: %ss audio, lang=%s, speech=%s, %d segments",
+        os.path.basename(os.path.dirname(path)),
+        result["device"],
+        time.time() - started,
+        result["duration"],
+        result["language"],
+        result["has_speech"],
+        len(result["segments"]),
+    )
+    return result
+
+
 @app.post("/transcribe")
 def transcribe(req: TranscribeRequest) -> dict:
     path = os.path.realpath(req.path)
@@ -93,47 +136,11 @@ def transcribe(req: TranscribeRequest) -> dict:
         raise HTTPException(400, "path must be inside the work directory")
     if not os.path.isfile(path):
         raise HTTPException(404, "audio file not found")
-
-    with lock:
-        started = time.time()
-        try:
-            if state["model"] is None:
-                try:
-                    _load(DEVICE)
-                except Exception as error:  # GPU busy/unavailable: use the CPU
-                    if DEVICE == "cpu":
-                        raise
-                    log.warning("GPU load failed (%s); falling back to CPU", error)
-                    _load("cpu")
-            try:
-                result = _run(path)
-            except Exception as error:
-                if state["device"] != "cuda" or not _is_gpu_error(error):
-                    raise
-                log.warning("GPU transcription failed (%s); retrying on CPU", error)
-                _unload()
-                _load("cpu")
-                result = _run(path)
-        except HTTPException:
-            raise
-        except Exception as error:
-            log.exception("transcription failed for %s", path)
-            raise HTTPException(500, f"transcription failed: {error}") from error
-        finally:
-            state["last_used"] = time.time()
-
-        state["jobs"] += 1
-        log.info(
-            "transcribed %s on %s in %.1fs: %ss audio, lang=%s, speech=%s, %d segments",
-            os.path.basename(os.path.dirname(path)),
-            result["device"],
-            time.time() - started,
-            result["duration"],
-            result["language"],
-            result["has_speech"],
-            len(result["segments"]),
-        )
-        return result
+    try:
+        return gpu.submit(_transcribe_on_gpu_thread, path).result()
+    except Exception as error:
+        log.exception("transcription failed for %s", path)
+        raise HTTPException(500, f"transcription failed: {error}") from error
 
 
 @app.get("/health")
@@ -144,20 +151,21 @@ def health() -> dict:
         "configured_device": DEVICE,
         "loaded_on": state["device"],
         "jobs": state["jobs"],
-        "busy": lock.locked(),
+        "busy": state["busy"],
     }
+
+
+def _unload_if_idle() -> None:
+    # Runs on the GPU thread, after any queued transcriptions, so it never races one.
+    if state["model"] is not None and time.time() - state["last_used"] >= IDLE_UNLOAD:
+        _unload()
 
 
 def _idle_unloader() -> None:
     while True:
         time.sleep(30)
-        if state["model"] is None or time.time() - state["last_used"] < IDLE_UNLOAD:
-            continue
-        if lock.acquire(blocking=False):
-            try:
-                _unload()
-            finally:
-                lock.release()
+        if state["model"] is not None and time.time() - state["last_used"] >= IDLE_UNLOAD:
+            gpu.submit(_unload_if_idle)
 
 
 threading.Thread(target=_idle_unloader, daemon=True).start()

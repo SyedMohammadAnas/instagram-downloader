@@ -106,7 +106,7 @@ async function graphqlFallback(shortcode: string, dir: string): Promise<Download
   if (!media?.url) throw new DownloadError("The fallback scraper found no video URL.", "transient");
 
   const raw = path.join(dir, "fallback-source");
-  const res = await fetch(media.url);
+  const res = await fetch(media.url, { cache: "no-store" }); // never put videos in Next's fetch cache
   if (!res.ok || !res.body) throw new DownloadError(`Fallback download failed (${res.status}).`, "transient");
   await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(raw));
 
