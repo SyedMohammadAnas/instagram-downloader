@@ -18,7 +18,10 @@ for (const target of ["chrome", "firefox"]) {
   fs.cpSync(src, out, { recursive: true, filter: (p) => !p.endsWith(".svg") });
 
   const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
-  manifest.host_permissions = manifest.host_permissions.map((h) => h.replace("__API_ORIGIN__", new URL(apiBase).origin));
+  // Host patterns without the port: Firefox ignores a ":port" pattern for CORS bypass, so the
+  // extension would send CORS preflights that Firefox then blocks.
+  const api = new URL(apiBase);
+  manifest.host_permissions = manifest.host_permissions.map((h) => h.replace("__API_ORIGIN__", `${api.protocol}//${api.hostname}`));
   if (target === "chrome") {
     manifest.background = { service_worker: "background.js" };
   } else {

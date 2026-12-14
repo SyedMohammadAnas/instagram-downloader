@@ -13,7 +13,8 @@ async function settings() {
 
 async function hasApiPermission(apiBase) {
   try {
-    return await ext.permissions.contains({ origins: [new URL(apiBase).origin + "/*"] });
+    const u = new URL(apiBase);
+    return await ext.permissions.contains({ origins: [`${u.protocol}//${u.hostname}/*`] });
   } catch {
     return false;
   }

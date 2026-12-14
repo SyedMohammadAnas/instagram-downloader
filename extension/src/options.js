@@ -17,7 +17,8 @@ $("save").onclick = async () => {
   const apiBase = $("apiBase").value.trim().replace(/\/+$/, "");
   let origin;
   try {
-    origin = new URL(apiBase).origin;
+    const u = new URL(apiBase);
+    origin = `${u.protocol}//${u.hostname}`; // no port: Firefox match patterns ignore ports
   } catch {
     return status("Enter a full address like http://100.70.151.71:3389", false);
   }
