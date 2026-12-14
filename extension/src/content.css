@@ -1,0 +1,25 @@
+.instanotes-btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px; cursor: pointer; border-radius: 50%; color: rgb(var(--ig-primary-text, 245,245,245)); line-height: 0; }
+.instanotes-btn.vertical { margin: 4px 0; }
+.instanotes-btn:hover { opacity: .7; }
+.instanotes-btn:focus-visible { outline: 2px solid #8b5cf6; }
+.instanotes-btn svg { overflow: visible; }
+.instanotes-btn .in-gem { fill: none; stroke: #8b5cf6; stroke-width: 1.8; stroke-linejoin: round; }
+.instanotes-btn .in-facet { fill: none; stroke: #8b5cf6; stroke-width: 1.1; stroke-linejoin: round; opacity: .8; }
+.instanotes-btn .in-ring { fill: none; stroke: #8b5cf6; stroke-width: 2; stroke-dasharray: 16 50; opacity: 0; transform-origin: 12px 12px; }
+.instanotes-btn .in-check { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.instanotes-btn[data-state="queued"] .in-ring,
+.instanotes-btn[data-state="processing"] .in-ring { opacity: 1; animation: instanotes-spin 1s linear infinite; }
+.instanotes-btn[data-state="queued"] .in-ring { animation-duration: 2.2s; }
+.instanotes-btn[data-state="saved"] .in-gem,
+.instanotes-btn[data-state="duplicate"] .in-gem { fill: #7c3aed; }
+.instanotes-btn[data-state="saved"] .in-facet,
+.instanotes-btn[data-state="duplicate"] .in-facet { opacity: 0; }
+.instanotes-btn[data-state="saved"] .in-check,
+.instanotes-btn[data-state="duplicate"] .in-check { opacity: 1; }
+.instanotes-btn[data-state="failed"] .in-gem,
+.instanotes-btn[data-state="failed"] .in-facet { stroke: #ef4444; }
+@keyframes instanotes-spin { to { transform: rotate(360deg); } }
+#instanotes-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2147483647; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.instanotes-toast-item { background: #1e1b2e; color: #f5f3ff; border: 1px solid #6d28d9; padding: 10px 14px; border-radius: 10px; font: 500 13px/1.35 system-ui, sans-serif; max-width: 420px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.instanotes-toast-item.success { border-color: #22c55e; }
+.instanotes-toast-item.error { border-color: #ef4444; }

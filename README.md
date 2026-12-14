@@ -1,3 +1,59 @@
+# InstaNotes (Instagram reel → transcript → Obsidian)
+
+This repo also runs **InstaNotes**: click a button beside Instagram's Share icon (or run `instanotes <link>`), and the homelab downloads only the reel's audio, transcribes it with Whisper, and saves it as a note in an Obsidian vault that AI agents can search through an Obsidian MCP server.
+
+```
+browser extension / instanotes CLI ──X-Api-Key──▶ Next.js API (/api/instanotes/*)
+                                                    │  queue (1 job at a time, dedup by shortcode)
+                                                    │  yt-dlp audio-only → yt-dlp + browser cookies → original GraphQL scraper
+                                                    ▼
+                                       Whisper worker (faster-whisper, GPU, CPU fallback)
+                                                    ▼
+                                  Obsidian vault  Reels/YYYY-MM/<date>-<author>-<shortcode>.md
+                                                    ▼
+                                  obsidian-mcp-server (SSE) ◀── AI agents
+```
+
+## Run it
+
+```bash
+cp .env.example .env            # set INSTANOTES_API_KEY (openssl rand -hex 32), vault dir, bind IP, TZ
+mkdir -p data/work data/state   # owned by uid 1000
+docker compose up -d --build
+curl http://127.0.0.1:3389/api/instanotes/health
+```
+
+Services: `instanotes-api` (this Next.js app + yt-dlp + ffmpeg, port 3389), `instanotes-worker` (Whisper, needs an NVIDIA GPU or `WHISPER_DEVICE=cpu`), `instanotes-mcp` (Obsidian MCP over the vault, port 8389, SSE at `/sse`).
+
+## API (all routes need `X-Api-Key`, except health)
+
+| Route | What it does |
+|---|---|
+| `POST /api/instanotes/ingest` `{url, cookies?, wait?}` | Queue a reel. Returns `state`: `queued`, `processing`, `saved`, `duplicate`, `failed`. `wait` (seconds) blocks until the note exists and returns it as `note`. |
+| `GET /api/instanotes/jobs?ids=A,B` | Status of specific reels; without `ids`, recent jobs and queue depth. |
+| `GET /api/instanotes/notes/<shortcode>` | The saved note as markdown. |
+| `GET /api/instanotes/health` | Queue depth, saved count, worker status. |
+
+Rules: one job at a time with a pause between jobs; a reel whose note exists in the vault is a duplicate (delete the note to redo it); a reel already in the queue is not queued twice; failed reels retry once automatically, and clicking again retries them; image-only posts fail with "no video".
+
+## Browser extension (Firefox + Chrome/Brave)
+
+```bash
+cd extension
+cp config.example.json config.local.json   # API address + key baked in as defaults (git-ignored)
+node build.mjs                             # → dist/firefox and dist/chrome
+```
+
+- Chrome/Brave: `chrome://extensions` → Developer mode → Load unpacked → `extension/dist/chrome`.
+- Firefox: `about:debugging#/runtime/this-firefox` → Load Temporary Add-on → `extension/dist/firefox/manifest.json` (gone after restart). For a permanent install, sign it as unlisted: `npx web-ext sign --channel=unlisted --source-dir dist/firefox --api-key=... --api-secret=...` with keys from addons.mozilla.org → Developer Hub → Manage API Keys.
+- Open the extension settings once and click **Save and allow access** so the browser lets it reach the API.
+
+## CLI for agents
+
+`scripts/instanotes <link>` ingests a reel, waits, and prints the note (config in `~/.config/instanotes/config.json`). `docs/instanotes-agent-skill.md` is a Claude Code skill that tells agents to use it when a link is pasted in chat.
+
+---
+
 # Instagram Videos Downloader
 
 A simple website/API for downloading Instagram videos, built with Next.js. It works seamlessly and allows you to download videos with no hassle.

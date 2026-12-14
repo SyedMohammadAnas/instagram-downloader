@@ -1,47 +1,43 @@
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 
-# Install dependencies only when needed
 FROM base AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
-
-# Install dependencies based on the preferred package manager
 COPY package.json package-lock.json* ./
-RUN npm ci
+RUN npm ci --no-audit --no-fund
 
-# Rebuild the source code only when needed
 FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-
-# Build the application
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-# Production image, copy all the files and run next
 FROM base AS runner
 WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0 \
+    INSTANOTES_YTDLP_BIN=/opt/yt-dlp/bin/yt-dlp
 
-ENV NODE_ENV=production
+# yt-dlp lives in its own venv owned by the runtime user so it can update itself on start
+# (Instagram changes often; stale yt-dlp is the most common reason downloads break).
+RUN apk add --no-cache python3 py3-pip ffmpeg tini \
+    && python3 -m venv /opt/yt-dlp \
+    && /opt/yt-dlp/bin/pip install --no-cache-dir -U yt-dlp \
+    && chown -R node:node /opt/yt-dlp
 
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+COPY --chown=node:node docker-entrypoint.sh /usr/local/bin/instanotes-entrypoint
+RUN chmod +x /usr/local/bin/instanotes-entrypoint
 
-COPY --from=builder /app/public ./public
-
-# Set the correct permission for prerender cache
-RUN mkdir .next
-RUN chown nextjs:nodejs .next
-
-# Automatically leverage output traces to reduce image size
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-
-USER nextjs
-
+# The "node" user is uid 1000, which matches the vault owner on the homelab.
+USER node
 EXPOSE 3000
-
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
-
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s \
+  CMD wget -qO- http://127.0.0.1:3000/api/instanotes/health >/dev/null || exit 1
+ENTRYPOINT ["/sbin/tini", "--", "instanotes-entrypoint"]
 CMD ["node", "server.js"]

@@ -7,6 +7,10 @@ import { UPSTASH_CONFIGS } from "@/features/rate-limiter/constants";
 
 export async function middleware(request: NextRequest) {
   const requestPath = request.nextUrl.pathname;
+
+  // InstaNotes routes are key-protected and polled every few seconds by the extension:
+  // skip the public rate limiter and the per-request logging for them.
+  if (requestPath.startsWith("/api/instanotes/")) return NextResponse.next();
   const country = request.geo?.country ?? "Country";
 
   const clientIp = getIpFromRequest(request);

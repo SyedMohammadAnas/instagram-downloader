@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""instanotes: send an Instagram reel to InstaNotes and print the resulting note.
+
+  instanotes <reel-url> [--wait SECONDS]   ingest (default waits up to 600 s) and print the note
+  instanotes get <shortcode|url>           print a saved note
+  instanotes status [shortcode|url ...]    job status (recent jobs when no argument)
+
+Config: INSTANOTES_API / INSTANOTES_API_KEY env vars, or ~/.config/instanotes/config.json
+with {"apiBase": "...", "apiKey": "..."}.
+"""
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG = os.path.expanduser("~/.config/instanotes/config.json")
+CODE = re.compile(r"/(?:[A-Za-z0-9_.]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]{5,64})")
+
+
+def settings():
+    cfg = {}
+    if os.path.exists(CONFIG):
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    base = os.environ.get("INSTANOTES_API", cfg.get("apiBase", "http://100.70.151.71:3389")).rstrip("/")
+    key = os.environ.get("INSTANOTES_API_KEY", cfg.get("apiKey", ""))
+    if not key:
+        sys.exit(f"instanotes: no API key. Set INSTANOTES_API_KEY or write {CONFIG}")
+    return base, key
+
+
+def call(method, path, body=None, timeout=30, raw=False):
+    base, key = settings()
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method,
+                                 headers={"x-api-key": key, "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            text = res.read().decode()
+    except urllib.error.HTTPError as e:
+        text = e.read().decode()
+        if raw:
+            sys.exit(f"instanotes: HTTP {e.code}: {text.strip()}")
+        try:
+            sys.exit(f"instanotes: {json.loads(text).get('error', text)}")
+        except json.JSONDecodeError:
+            sys.exit(f"instanotes: HTTP {e.code}: {text.strip()}")
+    except urllib.error.URLError as e:
+        sys.exit(f"instanotes: homelab unreachable ({e.reason}). Is Tailscale up?")
+    return text if raw else json.loads(text)
+
+
+def code_of(arg):
+    m = CODE.search(arg)
+    return m.group(1) if m else arg
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return
+    cmd = argv[0]
+    if cmd == "get":
+        print(call("GET", f"/api/instanotes/notes/{urllib.parse.quote(code_of(argv[1]))}", raw=True), end="")
+        return
+    if cmd == "status":
+        if len(argv) > 1:
+            ids = ",".join(code_of(a) for a in argv[1:])
+            res = call("GET", f"/api/instanotes/jobs?ids={urllib.parse.quote(ids)}")
+        else:
+            res = call("GET", "/api/instanotes/jobs")
+        print(json.dumps(res, indent=2))
+        return
+
+    wait = 600
+    if "--wait" in argv:
+        i = argv.index("--wait")
+        wait = int(argv[i + 1])
+        del argv[i:i + 2]
+    url = argv[0]
+    res = call("POST", "/api/instanotes/ingest", {"url": url, "wait": wait}, timeout=wait + 30)
+    state = res.get("state")
+    if res.get("note"):
+        print(f"<!-- instanotes: {state}{' (already saved earlier)' if res.get('duplicate') else ''} · vault path {res.get('notePath')} -->")
+        print(res["note"], end="")
+    elif state == "failed":
+        sys.exit(f"instanotes: failed: {res.get('error')}")
+    else:
+        print(json.dumps(res, indent=2))
+        print(f"instanotes: still {state} after {wait}s; run `instanotes get {res.get('shortcode')}` later.", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

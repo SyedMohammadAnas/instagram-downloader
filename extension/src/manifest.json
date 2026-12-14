@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "InstaNotes",
+  "version": "1.0.0",
+  "description": "Save an Instagram reel's transcript to your InstaNotes Obsidian vault with one click.",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "permissions": ["storage", "cookies"],
+  "host_permissions": ["*://*.instagram.com/*", "__API_ORIGIN__/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "InstaNotes", "default_popup": "popup.html", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

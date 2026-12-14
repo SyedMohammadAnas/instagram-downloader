@@ -1,0 +1,73 @@
+# InstaNotes: Instagram reel -> audio -> Whisper transcript -> Obsidian note.
+# Copy .env.example to .env, set INSTANOTES_API_KEY, then: docker compose up -d --build
+# Create ./data/work and ./data/state (owned by uid 1000) before the first start.
+name: instanotes
+
+services:
+  api:
+    build: .
+    image: instanotes-api:latest
+    container_name: instanotes-api
+    restart: unless-stopped
+    user: "1000:1000"
+    env_file: .env
+    environment:
+      INSTANOTES_VAULT_DIR: /vault
+      INSTANOTES_WORK_DIR: /work
+      INSTANOTES_STATE_DIR: /state
+      INSTANOTES_WORKER_URL: http://worker:8000
+      # Notes are dated in this timezone (file names, "date", "posted").
+      TZ: ${INSTANOTES_TZ:-UTC}
+    volumes:
+      - ${INSTANOTES_VAULT_HOST_DIR:-./data/vault}:/vault
+      - ./data/work:/work
+      - ./data/state:/state
+    ports:
+      - "${INSTANOTES_BIND:-127.0.0.1}:${INSTANOTES_PORT:-3389}:3000"
+    depends_on:
+      - worker
+    labels:
+      dev.dozzle.group: "instanotes"
+
+  worker:
+    build: ./worker
+    image: instanotes-worker:latest
+    container_name: instanotes-worker
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cuda}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-float16}
+      WHISPER_IDLE_UNLOAD_SECONDS: ${WHISPER_IDLE_UNLOAD_SECONDS:-600}
+      WORK_DIR: /work
+      NVIDIA_VISIBLE_DEVICES: all
+    volumes:
+      - ./data/work:/work:ro
+      - instanotes-models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    labels:
+      dev.dozzle.group: "instanotes"
+
+  # Obsidian MCP over the same vault, so AI agents can search and read the notes.
+  mcp:
+    image: ${INSTANOTES_MCP_IMAGE:-ghcr.io/smith-and-web/obsidian-mcp-server:latest}
+    container_name: instanotes-mcp
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      VAULT_PATH: /vault
+    volumes:
+      - ${INSTANOTES_VAULT_HOST_DIR:-./data/vault}:/vault:rw
+    ports:
+      - "${INSTANOTES_MCP_BIND:-127.0.0.1}:${INSTANOTES_MCP_PORT:-8389}:3000"
+    labels:
+      dev.dozzle.group: "mcp"
+
+volumes:
+  instanotes-models:

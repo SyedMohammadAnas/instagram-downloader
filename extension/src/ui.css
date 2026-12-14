@@ -1,0 +1,13 @@
+:root { color-scheme: dark; --bg:#141221; --panel:#1e1b2e; --line:#2f2a45; --text:#ede9fe; --muted:#a39fbf; --accent:#8b5cf6; --ok:#22c55e; --bad:#ef4444; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+h1 img { width: 20px; height: 20px; }
+a { color: #c4b5fd; }
+button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+button.secondary { background: transparent; border: 1px solid var(--line); color: var(--text); }
+input[type=text], input[type=password] { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; }
+label { display: block; margin: 14px 0 6px; color: var(--muted); font-size: 13px; }
+.muted { color: var(--muted); font-size: 12px; }
+.status { margin-top: 12px; min-height: 20px; }
+.status.ok { color: var(--ok); } .status.bad { color: var(--bad); }
